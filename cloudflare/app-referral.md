@@ -17,7 +17,8 @@ that holds the R2 bucket and `fjolsky-downloads`.
 |---|---|
 | `/` | 404 (an idle-looking domain) |
 | `/robots.txt` | disallow all |
-| `/<CODE>` | landing page in the visitor's language (see *Languages*), with the official site's language menu |
+| `/<PREFIX>/<CODE>` `/<PREFIX>/<CODE>/<platform>` | **[2026-09-13]** the same as the rows below, for the brand named by the 8-digit prefix (see *Brand prefix*) |
+| `/<CODE>` | landing page in the visitor's language (see *Languages*), with the official site's language menu; a prefix-less link belongs to the hostname's legacy brand (`TABLE`, BuddhaJump) |
 | `/<CODE>/android` `/windows` `/macos` | installer from R2 (`<app>/latest/<platform>.json` manifest); 302 to `dl.<brand>` only when R2 has no manifest |
 | `/<CODE>/ios` | landing page (App Store only, "coming soon") |
 
@@ -25,6 +26,38 @@ that holds the R2 bucket and `fjolsky-downloads`.
 `?brand=<pool hostname>` overrides the hostname lookup for staging copies.
 
 The page loads nothing from and links nowhere on the official domain. Keep it that way.
+
+## Brand prefix — one pool for every brand
+
+**[2026-09-13]** Referral codes are only unique *within* a room (hydra's `affiliates_code_key`
+index is per tenant schema), so a bare code cannot say which brand it belongs to. The app
+therefore writes `https://<pool>/<PREFIX>/<CODE>` (`Constants.referralShortPrefix`, from
+1.8.13 / 3.4.13), and every pool domain serves every brand. The prefix must not spell a brand
+name (firewalls match strings), so — owner's rule — it is the first four letters of the brand
+name, each as its 1-based alphabet position in two digits (a=01 … z=26; the digits continue
+the base-36 alphabet, 0=27 … 9=36, for the two numeric brands). Precomputed in `PREFIXES` in
+the Worker and in each app; never derived at run time:
+
+| Brand | letters | prefix |
+|---|---|---|
+| BuddhaJump | Budd | `02210404` |
+| KameVPN | Kame | `11011305` |
+| AigleFree | Aigl | `01090712` |
+| GoddessVPN | Godd | `07150404` |
+| LibertyGate | Libe | `12090205` |
+| MaschVPN | Masc | `13011903` |
+| MaskAura | Mask | `13011911` |
+| NinjaShield | Ninj | `14091410` |
+| OpenBridge | Open | `15160514` |
+| 00000VPN | 0000 | `27272727` |
+| 88888VPN | 8888 | `35353535` |
+
+Eight digits can never look like a six-character code, so the router tells the two link shapes
+apart by shape alone. A prefix-less link (an app older than 1.8.13 / 3.4.13) still resolves to
+the hostname's legacy brand in `TABLE` — BuddhaJump for all six domains — which is why the
+forks' rooms only get a pool in hydra once their prefix-aware builds are out. `BRANDS` holds
+every brand's R2 key, `dl.` fallback, macOS app name and Chinese names; a new brand needs a
+row there, a row in `PREFIXES`, the constant in its app, and its pool in hydra.
 
 ## Languages
 

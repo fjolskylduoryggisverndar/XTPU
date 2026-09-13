@@ -109,4 +109,34 @@ ok(dl.status === 302 && dl.headers.get("location") === "https://dl.buddhajump.xy
 const root = await worker.fetch(new Request(`${HOST}/`), {}, ctx);
 ok(root.status === 404, "root still 404");
 
+// 4. [2026-09-13] brand prefix: /<8 digits>/<CODE> names the brand; a bare code is the legacy BuddhaJump link
+const PREFIXED = {
+  "02210404": ["BuddhaJump", "https://dl.buddhajump.xyz"], "11011305": ["KameVPN", "https://dl.kamevpn.xyz"],
+  "01090712": ["AigleFree", "https://dl.aiglefree.xyz"], "07150404": ["GoddessVPN", "https://dl.goddessv.xyz"],
+  "12090205": ["LibertyGate", "https://dl.libertygatevpn.xyz"], "13011903": ["MaschVPN", "https://dl.maschvpn.xyz"],
+  "13011911": ["MaskAura", "https://dl.maskaura.xyz"], "14091410": ["NinjaShield", "https://dl.ninjashield.xyz"],
+  "15160514": ["OpenBridge", "https://dl.openbridgeapp.xyz"], "27272727": ["00000VPN", "https://dl.00000vpn.com"],
+  "35353535": ["88888VPN", "https://dl.88888vpn.com"],
+};
+ok(Object.keys(PREFIXED).length === 11, "11 prefixes");
+for (const [prefix, [name, dlHost]] of Object.entries(PREFIXED)) {
+  const { res, body } = await get(`/${prefix}/${CODE}`, { "accept-language": "ja", "user-agent": "Windows NT 10.0" });
+  ok(res.status === 200, `${name}: prefixed landing 200`);
+  ok(body.includes(`<div class="brand">${name}</div>`) && body.includes(`<title>${name} · ${CODE}</title>`), `${name}: brand name on the page`);
+  ok(body.includes(`href="/${prefix}/${CODE}/windows"`) && body.includes(`href="/${prefix}/${CODE}?lang=ja"`), `${name}: links keep the prefix`);
+  ok(!body.includes(`href="/${CODE}/`), `${name}: no prefix-less link leaks`);
+  const dl = await worker.fetch(new Request(`${HOST}/${prefix}/${CODE}/android`), {}, ctx);
+  ok(dl.status === 302 && dl.headers.get("location") === `${dlHost}/android`, `${name}: download falls back to its own dl host (${dl.headers.get("location")})`);
+  const iosPage = await get(`/${prefix}/${CODE}/ios`);
+  ok(iosPage.res.status === 200 && iosPage.body.includes(`<div class="brand">${name}</div>`), `${name}: /ios path`);
+}
+const kameZh = (await get(`/11011305/${CODE}?lang=zh-tw`)).body;
+ok(kameZh.includes('<div class="brand">龜龜加速</div>') && kameZh.includes("KameVPN for Mac"), "kamevpn zh-tw name + mac app name");
+const legacy = (await get(`/${CODE}`)).body;
+ok(legacy.includes('<div class="brand">BuddhaJump</div>') && legacy.includes(`href="/${CODE}/android"`), "legacy bare code is still BuddhaJump");
+for (const bad of ["/99999999/" + CODE, "/0221040/" + CODE, "/02210404", "/02210404/" + CODE + "/linux", "/02210404/" + CODE + "/android/x"]) {
+  const r = await worker.fetch(new Request(HOST + bad), {}, ctx);
+  ok(r.status === 404, `${bad} -> 404 (got ${r.status})`);
+}
+
 console.log(`all ${checks} checks passed`);

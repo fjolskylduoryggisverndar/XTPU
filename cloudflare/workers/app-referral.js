@@ -10,9 +10,15 @@
 // domain in TABLE stays bound to this Worker so links that were already shared
 // keep working until that domain is actually blocked.
 //
-// Routes (pool hostname -> brand via TABLE):
+// Routes. [2026-09-13 brand prefix] Every pool domain now serves every brand:
+// a link names its brand with an 8-digit prefix (PREFIXES) that spells
+// nothing a firewall could match, and hydra publishes the same pool to every
+// room. A prefix-less link (apps before 1.8.13 / 3.4.13) still belongs to the
+// hostname's legacy brand (TABLE).
 //   /                              404 -- looks like an idle domain
 //   /robots.txt                    disallow all
+//   /<PREFIX>/<CODE>[/<platform>]  same as the routes below, for the brand
+//                                  named by the prefix
 //   /<CODE>                        mini landing page: the code with a copy
 //                                  button, one download button per platform,
 //                                  the official site's language menu;
@@ -42,6 +48,12 @@
 // so a copy deployed under another name can be exercised before the pool
 // domains are bound. It only selects a TABLE entry, never a different bucket.
 
+// [2026-09-13 brand prefix] All eleven brands. `app` is the R2 key prefix
+// (= fjolsky-downloads TABLE[].app), `dl` the last-resort fallback, `macApp`
+// the name the notarized .dmg installs (BuddhaJumpWall; "<Brand> for Mac"
+// for the forks), `names` what the Chinese pages call the brand (the app's
+// own zh names; BuddhaJump is 佛跳牆 per the owner). was: BuddhaJump only --
+/* [2026-09-13] was:
 const BRANDS = {
   buddhajump: {
     name: "BuddhaJump",
@@ -55,6 +67,56 @@ const BRANDS = {
     macApps: { "zh-tw": "佛跳牆（BuddhaJumpWall）", "zh-hk": "佛跳牆（BuddhaJumpWall）", "zh-sg": "佛跳墙（BuddhaJumpWall）" },
   },
 };
+*/
+const BRANDS = {
+  buddhajump: {
+    name: "BuddhaJump",
+    app: "buddhajump",
+    dl: "https://dl.buddhajump.xyz",
+    macApp: "BuddhaJumpWall",
+    names: { "zh-tw": "佛跳牆", "zh-hk": "佛跳牆", "zh-sg": "佛跳墙" },
+    macApps: { "zh-tw": "佛跳牆（BuddhaJumpWall）", "zh-hk": "佛跳牆（BuddhaJumpWall）", "zh-sg": "佛跳墙（BuddhaJumpWall）" },
+  },
+  kamevpn: { name: "KameVPN", app: "kamevpn", dl: "https://dl.kamevpn.xyz", macApp: "KameVPN for Mac",
+    names: { "zh-tw": "龜龜加速", "zh-hk": "龜龜加速", "zh-sg": "龟龟加速" } },
+  aiglefree: { name: "AigleFree", app: "aiglefree", dl: "https://dl.aiglefree.xyz", macApp: "AigleFree for Mac",
+    names: { "zh-tw": "雄鷹加速", "zh-hk": "雄鷹加速", "zh-sg": "雄鹰加速" } },
+  goddessvpn: { name: "GoddessVPN", app: "goddessvpn", dl: "https://dl.goddessv.xyz", macApp: "GoddessVPN for Mac",
+    names: { "zh-tw": "女神加速", "zh-hk": "女神加速", "zh-sg": "女神加速" } },
+  libertygate: { name: "LibertyGate", app: "libertygate", dl: "https://dl.libertygatevpn.xyz", macApp: "LibertyGate for Mac",
+    names: { "zh-tw": "自由門加速", "zh-hk": "自由門加速", "zh-sg": "自由门加速" } },
+  maschvpn: { name: "MaschVPN", app: "maschvpn", dl: "https://dl.maschvpn.xyz", macApp: "MaschVPN for Mac",
+    names: { "zh-tw": "假面紳士加速", "zh-hk": "假面紳士加速", "zh-sg": "假面绅士加速" } },
+  maskaura: { name: "MaskAura", app: "maskaura", dl: "https://dl.maskaura.xyz", macApp: "MaskAura for Mac",
+    names: { "zh-tw": "假面女郎加速", "zh-hk": "假面女郎加速", "zh-sg": "假面女郎加速" } },
+  ninjashield: { name: "NinjaShield", app: "ninjashield", dl: "https://dl.ninjashield.xyz", macApp: "NinjaShield for Mac",
+    names: { "zh-tw": "忍者加速", "zh-hk": "忍者加速", "zh-sg": "忍者加速" } },
+  openbridge: { name: "OpenBridge", app: "openbridge", dl: "https://dl.openbridgeapp.xyz", macApp: "OpenBridge for Mac",
+    names: { "zh-tw": "開放橋加速", "zh-hk": "開放橋加速", "zh-sg": "开放桥加速" } },
+  "00000vpn": { name: "00000VPN", app: "00000vpn", dl: "https://dl.00000vpn.com", macApp: "00000VPN for Mac" },
+  "88888vpn": { name: "88888VPN", app: "88888vpn", dl: "https://dl.88888vpn.com", macApp: "88888VPN for Mac" },
+};
+
+// [2026-09-13 brand prefix] Owner's rule: the first four letters of the brand
+// name, each as its 1-based alphabet position in two digits (a=01 ... z=26;
+// the digits continue the base-36 alphabet, 0=27 ... 9=36, for the two
+// numeric brands). Precomputed, never derived at request time; the same
+// table is Constants.referralShortPrefix in every app. Eight digits can never
+// collide with a six-character code, so the router tells them apart by shape.
+const PREFIXES = {
+  "02210404": "buddhajump",   // Budd
+  "11011305": "kamevpn",      // Kame
+  "01090712": "aiglefree",    // Aigl
+  "07150404": "goddessvpn",   // Godd
+  "12090205": "libertygate",  // Libe
+  "13011903": "maschvpn",     // Masc
+  "13011911": "maskaura",     // Mask
+  "14091410": "ninjashield",  // Ninj
+  "15160514": "openbridge",   // Open
+  "27272727": "00000vpn",     // 0000
+  "35353535": "88888vpn",     // 8888
+};
+const PREFIX_RE = /^[0-9]{8}$/;
 
 // [2026-09-13] Brand and mac-app names in the page's language (fall back to
 // the Latin names).
@@ -68,6 +130,8 @@ function macAppName(brand, lang) {
 // Pool hostname -> brand key. Rotation order and retirement dates live in hydra
 // (RuleConfig.referral_short_domains); this table only says which brand a
 // hostname belongs to. NEVER list an api.<digits>.xyz API-endpoint domain here.
+// [2026-09-13 brand prefix] Since every pool domain serves every brand, this
+// is now "is this a pool domain, and whose are its prefix-less legacy links".
 const TABLE = {
   "109238784623.shop": "buddhajump",
   "238423904823.shop": "buddhajump",
@@ -1216,11 +1280,13 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const host = (url.searchParams.get("brand") || url.hostname).toLowerCase();
-    const brandKey = TABLE[host];
-    const brand = brandKey && BRANDS[brandKey];
+    // [2026-09-13 brand prefix] was:
+    //   const brandKey = TABLE[host];
+    //   const brand = brandKey && BRANDS[brandKey];
+    const legacyKey = TABLE[host];
     const segments = url.pathname.split("/").filter(Boolean);
 
-    if (!brand) return text(404, "Not found");
+    if (!legacyKey) return text(404, "Not found");
     if (request.method !== "GET" && request.method !== "HEAD") return text(405, "Method not allowed");
 
     if (segments.length === 0) return text(404, "Not found");
@@ -1228,14 +1294,26 @@ export default {
       return text(200, "User-agent: *\nDisallow: /\n");
     }
 
-    const rawCode = segments[0];
+    // [2026-09-13 brand prefix] /<8 digits>/<CODE>[/<platform>] names its brand;
+    // /<CODE>[/<platform>] is the hostname's legacy brand. was: const rawCode = segments[0];
+    let brandKey = legacyKey;
+    let prefix = "";
+    if (PREFIX_RE.test(segments[0])) {
+      brandKey = PREFIXES[segments[0]];
+      if (!brandKey) return text(404, "Not found");
+      prefix = segments[0];
+      segments.shift();
+    }
+    const brand = BRANDS[brandKey];
+    const rawCode = segments[0] || "";
     if (!CODE_RE.test(rawCode) || segments.length > 2) return text(404, "Not found");
     const code = rawCode.toUpperCase();
     const platform = (segments[1] || "").toLowerCase();
     // [2026-09-13] was: const lang = pickLang(url, request);
     const picked = pickLang(url, request);
     const lang = picked.lang;
-    const base = `/${code}`;
+    // [2026-09-13 brand prefix] was: const base = `/${code}`;
+    const base = prefix ? `/${prefix}/${code}` : `/${code}`;
 
     if (segments.length === 1 || platform === "ios") {
       const detected = detectPlatform(request);
