@@ -17,7 +17,7 @@ that holds the R2 bucket and `fjolsky-downloads`.
 |---|---|
 | `/` | 404 (an idle-looking domain) |
 | `/robots.txt` | disallow all |
-| `/<CODE>` | landing page; `?lang=zh-tw|zh-sg|en`, else Accept-Language |
+| `/<CODE>` | landing page in the visitor's language (see *Languages*), with the official site's language menu |
 | `/<CODE>/android` `/windows` `/macos` | installer from R2 (`<app>/latest/<platform>.json` manifest); 302 to `dl.<brand>` only when R2 has no manifest |
 | `/<CODE>/ios` | landing page (App Store only, "coming soon") |
 
@@ -25,6 +25,42 @@ that holds the R2 bucket and `fjolsky-downloads`.
 `?brand=<pool hostname>` overrides the hostname lookup for staging copies.
 
 The page loads nothing from and links nowhere on the official domain. Keep it that way.
+
+## Languages
+
+**[2026-09-13]** The landing page speaks all 28 languages of the official site and carries the
+same language menu (globe button, native names, two-column dropdown; a `<details>` element,
+so it opens without JavaScript). Language is chosen in this order:
+
+1. `?lang=<key>` — what the menu links to (`en`, `fil`, `fr`, `de`, `id`, `it`, `jv`, `ms`,
+   `pt`, `es`, `tr`, `vi`, `zh-sg`, `zh-tw`, `zh-hk`, `bn`, `my`, `km`, `hi`, `ja`, `ko`,
+   `ru`, `ta`, `te`, `th`, `ar`, `fa`, `ur`); the answer sets a `lang` cookie (1 year,
+   `SameSite=Lax; Secure`) so the pick sticks on the next visit;
+2. the `lang` cookie;
+3. `Accept-Language` (the system language), resolved the way the site's `I18n.detectLocale`
+   resolves `navigator.languages`: exact key, then Chinese by script/region (`*hk*` → `zh-hk`,
+   `hant|tw|mo` → `zh-tw`, other `zh` → `zh-sg`), then the bare language (`pt-BR` → `pt`,
+   `tl` → `fil`); the first tag that matches wins;
+4. English.
+
+`ar`, `fa`, `ur` render with `dir="rtl"`. `Content-Language` carries the BCP-47 tag and the
+response says `Vary: accept-language, cookie` (it is `no-store` anyway). `blob7 lang` in the
+dataset is this resolved key.
+
+**The strings are generated, not hand-written.** `gen-referral-i18n.mjs` reads the official
+site's locale files (`apps/buddhajump/web/assets/locales/*.js`, keys under `download.*`:
+`title`, `description`, `downloadNow`, `directDescription`, `comingSoon`, `macosNote`,
+`popupSubtitle` → "detected", `referralHint` → "how to", `referralCopy`/`referralCopied`,
+`android.name`/`windows.name`) and rewrites the block between the `BEGIN/END generated`
+markers in `workers/app-referral.js`. Only the two strings the site has no equivalent for
+("Your referral code" and the installer file labels) are hand-written in the generator's
+`EXTRA` table, plus the menu order and native names. After the site's download copy changes:
+
+```sh
+node gen-referral-i18n.mjs          # regenerate the table (fails loudly on a missing key)
+node check-referral-i18n.mjs        # ~390 offline checks: selection order, cookie, every locale renders, RTL, menu
+CF_TOKEN=… bash create-cloudflare-app-referral.sh
+```
 
 ## Which domain the app shows
 
