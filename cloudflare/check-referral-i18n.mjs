@@ -91,6 +91,13 @@ const ja = (await get(`/${CODE}`, { "accept-language": "ja" })).body;
 ok(ja.includes("あなたの紹介コード") && ja.includes("アプリをダウンロード") && ja.includes('class="lang-switcher-current">日本語<'), "ja wording + current label");
 const tw = (await get(`/${CODE}`, { "accept-language": "zh-TW" })).body;
 ok(tw.includes("你的推薦碼") && !tw.includes("梯子"), "zh-tw wording, no 梯子");
+// [2026-09-13] Chinese pages call the brand 佛跳牆; the macOS note keeps the English bundle name in parentheses
+ok(tw.includes('<div class="brand">佛跳牆</div>') && tw.includes("<title>佛跳牆 · TIU7BF</title>") && tw.includes("佛跳牆（BuddhaJumpWall）"), "zh-tw brand name 佛跳牆");
+const sg = (await get(`/${CODE}?lang=zh-sg`)).body;
+ok(sg.includes('<div class="brand">佛跳墙</div>') && sg.includes("佛跳墙（BuddhaJumpWall）"), "zh-sg brand name 佛跳墙");
+const hk = (await get(`/${CODE}?lang=zh-hk`)).body;
+ok(hk.includes('<div class="brand">佛跳牆</div>'), "zh-hk brand name 佛跳牆");
+ok(en.includes('<div class="brand">BuddhaJump</div>') && en.includes("<title>BuddhaJump · TIU7BF</title>") && !en.includes("佛跳"), "en keeps the Latin brand name");
 
 // 3. other routes unchanged
 const ios = await get(`/${CODE}/ios`, { "accept-language": "ko" });

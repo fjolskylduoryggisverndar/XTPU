@@ -43,7 +43,10 @@ so it opens without JavaScript). Language is chosen in this order:
    `tl` → `fil`); the first tag that matches wins;
 4. English.
 
-`ar`, `fa`, `ur` render with `dir="rtl"`. `Content-Language` carries the BCP-47 tag and the
+The Chinese pages (`zh-tw`, `zh-hk`, `zh-sg`) call the brand 佛跳牆 / 佛跳墙 (wordmark and
+`<title>`; `BRANDS[].names`). The macOS first-launch note writes 佛跳牆（BuddhaJumpWall）because
+the macOS bundle is not localized — Finder and System Settings show the English name
+(`BRANDS[].macApps`). `ar`, `fa`, `ur` render with `dir="rtl"`. `Content-Language` carries the BCP-47 tag and the
 response says `Vary: accept-language, cookie` (it is `no-store` anyway). `blob7 lang` in the
 dataset is this resolved key.
 

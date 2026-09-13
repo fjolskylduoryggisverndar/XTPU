@@ -48,8 +48,22 @@ const BRANDS = {
     app: "buddhajump",                 // R2 key prefix, = fjolsky-downloads TABLE[].app
     dl: "https://dl.buddhajump.xyz",   // last-resort fallback when R2 has no manifest
     macApp: "BuddhaJumpWall",          // the notarized .dmg installs this app name
+    // [2026-09-13] Chinese readers know the brand as 佛跳牆 (owner). The macOS
+    // bundle has no Chinese localization (Finder / System Settings show the
+    // English name), so the macOS note keeps it in parentheses.
+    names: { "zh-tw": "佛跳牆", "zh-hk": "佛跳牆", "zh-sg": "佛跳墙" },
+    macApps: { "zh-tw": "佛跳牆（BuddhaJumpWall）", "zh-hk": "佛跳牆（BuddhaJumpWall）", "zh-sg": "佛跳墙（BuddhaJumpWall）" },
   },
 };
+
+// [2026-09-13] Brand and mac-app names in the page's language (fall back to
+// the Latin names).
+function brandName(brand, lang) {
+  return (brand.names && brand.names[lang]) || brand.name;
+}
+function macAppName(brand, lang) {
+  return (brand.macApps && brand.macApps[lang]) || brand.macApp;
+}
 
 // Pool hostname -> brand key. Rotation order and retirement dates live in hydra
 // (RuleConfig.referral_short_domains); this table only says which brand a
@@ -1150,7 +1164,9 @@ function langMenu(lang, base) {
 
 function landingPage(brand, code, lang, detected, base) {
   const t = I18N[lang];
-  const vars = { macApp: brand.macApp };
+  // [2026-09-13] was: const vars = { macApp: brand.macApp };
+  const vars = { macApp: macAppName(brand, lang) };
+  const name = brandName(brand, lang);
   const buttons = PLATFORMS.map((p) =>
     `<a class="btn secondary" href="${base}/${p}" data-platform="${p}">${esc(t.platforms[p])}<small>${esc(t.files[p])}</small></a>`
   ).join("") +
@@ -1164,9 +1180,10 @@ function landingPage(brand, code, lang, detected, base) {
   // [2026-09-13] was: return `<!doctype html><html lang="${t.htmlLang}"><head><meta charset="utf-8">` +
   return `<!doctype html><html lang="${t.htmlLang}"${t.rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">` +
-    `<title>${esc(brand.name)} · ${esc(code)}</title><style>${CSS}</style></head><body><main>` +
+    // [2026-09-13] was: `<title>${esc(brand.name)} · ${esc(code)}</title>...`
+    `<title>${esc(name)} · ${esc(code)}</title><style>${CSS}</style></head><body><main>` +
     // [2026-09-13] was: `<div class="brand">${esc(brand.name)}</div>` +
-    `<div class="top"><div class="brand">${esc(brand.name)}</div>${langMenu(lang, base)}</div>` +
+    `<div class="top"><div class="brand">${esc(name)}</div>${langMenu(lang, base)}</div>` +
     `<section class="card"><div class="label">${esc(t.codeLabel)}</div><div class="code" id="code">${esc(code)}</div>` +
     `<button type="button" id="copy" data-copied="${esc(t.copied)}">${esc(t.copy)}</button>` +
     `<p class="hint">${esc(t.howTo)}</p></section>` +
