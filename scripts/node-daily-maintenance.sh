@@ -1,6 +1,6 @@
 #!/bin/dash
 #
-# Daily maintenance for a Fjolsky sing-box proxy node.
+# Daily maintenance for a sing-box proxy node.
 #
 # Every node runs this as root once a day via the update-sbox systemd timer,
 # which was installed by the provisioning script and points at a bit.ly link.
@@ -33,6 +33,38 @@ BACKUP="/etc/sing-box/config.json.maint-backup"
 SAGER_NET="https://sing-box.app/gpg.key"
 
 log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1"; }
+
+# ── 0. One-shot self-migration of the update-sbox unit ────────────────────────
+# [2026-09-18 repo-move] This is the last version of the script served from
+# this location. The node's update-sbox.service still fetches the script from
+# here; rewrite its ExecStart to the new location, then run the normal body
+# (which already fetches everything else from the new location).
+# Idempotent: does nothing once the unit no longer contains the old URL.
+# Fail-open: any failure leaves the unit exactly as it was.
+MIGRATE_UNIT="/etc/systemd/system/update-sbox.service"
+MIGRATE_OLD="https://raw.githubusercontent.com/fjolskylduoryggisverndar/XTPU/main/scripts/node-daily-maintenance.sh"
+MIGRATE_NEW="https://raw.githubusercontent.com/2394723i98479-art/wold/main/scripts/node-daily-maintenance.sh"
+migrate_update_sbox_unit() {
+    [ -f "$MIGRATE_UNIT" ] || return 0
+    grep -qF "$MIGRATE_OLD" "$MIGRATE_UNIT" || return 0
+    TMPU=$(mktemp 2>/dev/null) || { log "migrate: mktemp failed, unit left alone"; return 0; }
+    if sed "s|$MIGRATE_OLD|$MIGRATE_NEW|g" "$MIGRATE_UNIT" > "$TMPU" \
+       && [ -s "$TMPU" ] && grep -qF "$MIGRATE_NEW" "$TMPU" && ! grep -qF "$MIGRATE_OLD" "$TMPU"; then
+        chmod 0644 "$TMPU"
+        if mv "$TMPU" "$MIGRATE_UNIT"; then
+            command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload
+            command -v logger >/dev/null 2>&1 && logger -t update-sbox "update-sbox unit migrated"
+            log "update-sbox unit migrated"
+        else
+            log "migrate: mv failed, unit left alone"
+        fi
+    else
+        log "migrate: sed candidate rejected, unit left alone"
+    fi
+    rm -f "$TMPU"
+    return 0
+}
+migrate_update_sbox_unit
 
 # ── 4. Per-user byte metering (canary) ────────────────────────────────────────
 # [added v3 2026-09-05] Numbered 4 because it was added last, but it runs FIRST:
@@ -73,7 +105,7 @@ log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1"; }
 # HK002 added next: it is the only pay-per-GB node in the fleet (Zenlayer,
 # $0.017/GB both directions), so per-user metering matters there first.
 METERING_IPS="168.222.243.5 64.205.176.209"      # AU001 canary + HK002 (Zenlayer, metered)
-METERING_RELEASE="sing-box-v1.14.0-v2rayapi"   # GitHub Release tag of this repo (see .github/workflows/sing-box-v2rayapi.yml)
+METERING_RELEASE="sing-box-v1.14.0-v2rayapi"   # GitHub Release tag of this repo (binaries + SHA256SUMS attached to the release)
 # [v3 2026-09-05] Expected sha256 of the metering binaries, pinned HERE so the
 # node does not have to trust a SHA256SUMS that lives in the same release as
 # the binary (anyone who can write the release can rewrite both). Empty = only
@@ -83,8 +115,10 @@ METERING_RELEASE="sing-box-v1.14.0-v2rayapi"   # GitHub Release tag of this repo
 # [v3 2026-09-06] was: METERING_SHA256_AMD64="" (canary-only mode, hashes unknown before the first build)
 METERING_SHA256_AMD64="7e90787bf1a9a74a6882dfb86ce3de693e2529c643966aab3308386ef1d924bb"
 METERING_SHA256_ARM64="607634f3fb706cb4b5df8cc3e005048869dcfa2d4aff16179b4ba131e97c838c"
-METERING_BASE="https://github.com/fjolskylduoryggisverndar/XTPU/releases/download/$METERING_RELEASE"
-XTPU_RAW="https://raw.githubusercontent.com/fjolskylduoryggisverndar/XTPU/main/scripts"
+# [2026-09-18 repo-move] The release and the raw scripts now live in this repo;
+# both URLs below used to point at the previous hosting repository.
+METERING_BASE="https://github.com/2394723i98479-art/wold/releases/download/$METERING_RELEASE"
+XTPU_RAW="https://raw.githubusercontent.com/2394723i98479-art/wold/main/scripts"
 MONITOR="/usr/local/bin/sing-monitor.sh"
 SBSTATS="/usr/local/bin/sing-stats"                 # STATS_BIN in sing-monitor.sh
 METERING_OFF="/usr/local/sbin/node-metering-off.sh"
@@ -421,8 +455,11 @@ apply_shaping() {
     command -v tc >/dev/null 2>&1 || { log "shaping: tc absent, skip"; return 0; }
 
     # Skip tiered nodes (HK): presence of the tier apply script or the nft ledger.
+    # [2026-09-18 repo-move] The ledger table name is no longer hard-coded: any
+    # "<prefix>_tiers" table in the ip family marks a tiered node.
+    # was: || nft list table ip <prefix>_tiers >/dev/null 2>&1; then
     if [ -x /usr/local/sbin/node-tierlimit-apply.sh ] \
-       || nft list table ip fjolsky_tiers >/dev/null 2>&1; then
+       || nft list tables ip 2>/dev/null | grep -qE '^table ip [A-Za-z0-9_]*_tiers$'; then
         log "shaping: tiered node, leaving shaping to node-tierlimit"; return 0
     fi
 
@@ -562,7 +599,10 @@ command -v jq >/dev/null 2>&1 || { log "jq missing, skipping acme sync"; exit 0;
 # The API identifies the node by source IP; no credentials are sent or needed.
 DOMAIN=$(jq -r '.inbounds[0].tls.server_name // empty' "$CONFIG" 2>/dev/null \
          | sed 's/^[^.]*\.//')
-[ -n "$DOMAIN" ] || DOMAIN="fjolskylduoryggisverndar.com"
+# [2026-09-18 repo-move] No hard-coded fallback domain: the API host is derived
+# from the node's own TLS server_name, and without one there is nothing to sync.
+# was: [ -n "$DOMAIN" ] || DOMAIN="<previous hard-coded fallback domain>"
+[ -n "$DOMAIN" ] || { log "no tls server_name in config, skipping acme sync"; exit 0; }
 
 RESPONSE=$(curl -fsS --max-time 30 -X POST "https://api.$DOMAIN/v1/server/config" 2>/dev/null)
 [ -n "$RESPONSE" ] || { log "config fetch failed, keeping current token"; exit 0; }
