@@ -9,6 +9,8 @@
 // Route:  dl.<brand-domain>/<platform>   ->  the release asset
 // Platforms: android | windows | macos  (iOS is App Store only -- sideloading
 //            an iOS app is not something we can offer from a web link)
+//            [2026-12-13 linux] plus linux | linux-arm64 for the brands that
+//            have a Linux build (see LINUX_MANIFEST below)
 //
 // [2026-09-07] R2 becomes the primary source. Every request first looks for
 // the asset in the DOWNLOADS R2 bucket (bound in wrangler / the deploy script)
@@ -43,6 +45,8 @@ const TABLE = {
   "buddhajump.xyz": {
     app: "buddhajump", repo: "BuddhaJumpApp/buddhajump-ci", prefix: "buddhajump", pin: "v1.2.8+30",
     backup: { android: "https://bit.ly/3SayN1G", windows: "https://bit.ly/4c2qWKj" },
+    // [2026-12-13 linux] BuddhaJump has a Linux build from 1.8.25+210 (see LINUX_MANIFEST).
+    linux: true,
   },
   "kamevpn.xyz": {
     app: "kamevpn", repo: "fjolskylduoryggisverndar/kamevpn-ci", prefix: "kamevpn", pin: "v1.1.2+8",
@@ -111,6 +115,32 @@ const CONTENT_TYPE = {
   android: "application/vnd.android.package-archive",
   windows: "application/zip",
   macos: "application/x-apple-diskimage",
+  // [2026-12-13 linux] only the fallback: the CI writes content_type into the manifest.
+  linux: "application/vnd.debian.binary-package",
+  "linux-arm64": "application/vnd.debian.binary-package",
+};
+
+// [2026-12-13 linux] Linux packages (.deb), for the brands whose TABLE entry has
+// `linux: true` -- BuddhaJump from 1.8.25+210. For every other brand /linux is
+// still "Unknown platform", and nothing about android / windows / macos changes.
+//
+//   dl.<brand>/linux         the amd64 package   (also /linux-amd64)
+//   dl.<brand>/linux-arm64   the arm64 package
+//
+// Path -> manifest name: <app>/latest/linux.json, <app>/latest/linux-arm64.json.
+// The bytes are under <app>-linux/<tag>/, a prefix of their own, because the
+// prune in the android / windows / apple CI steps lists <app>/ and keeps only
+// the tags their own three manifests name.
+//
+// R2 only, no GitHub fallback: a Linux build is released on its own (the CI's
+// build-linux-only.yml), so the repo's latest release is not where the other
+// platforms' assets are, and the CI repos are private besides. Linux is
+// deliberately NOT in ASSET: ASSET is the list of platforms that have the
+// legacy redirect. Without a manifest the answer is a 404 page.
+const LINUX_MANIFEST = {
+  "linux": "linux",
+  "linux-amd64": "linux",
+  "linux-arm64": "linux-arm64",
 };
 
 const TAG_TTL = 600;
@@ -307,10 +337,30 @@ export default {
         const tag = (await latestTag(entry, request, ctx)) || entry.pin;
         rows.push(`<li><a href="/${p}">${p}</a> -- ${tag} <small>(github)</small></li>`);
       }
+      // [2026-12-13 linux] the Linux packages, where the brand has them.
+      if (entry.linux === true) {
+        for (const p of ["linux", "linux-arm64"]) {
+          const m = await r2Manifest(env, entry, p, request, ctx);
+          rows.push(m
+            ? `<li><a href="/${p}">${p}</a> -- ${m.tag} <small>(r2)</small></li>`
+            : `<li>${p} -- not published <small>(r2 only)</small></li>`);
+        }
+      }
       return page(200, `${entry.app} downloads`, `<ul>${rows.join("")}</ul>`);
     }
 
-    if (!ASSET[platform]) {
+    // [2026-12-13 linux] the manifest name when this is a Linux path of a brand that
+    // has a Linux build, otherwise null (see LINUX_MANIFEST).
+    const linuxManifest = (entry.linux === true && Object.prototype.hasOwnProperty.call(LINUX_MANIFEST, platform))
+      ? LINUX_MANIFEST[platform] : null;
+
+    // [2026-12-13 linux] was: if (!ASSET[platform]) {
+    if (!ASSET[platform] && !linuxManifest) {
+      // [2026-12-13 linux] brands with a Linux build get the two Linux links in the hint.
+      if (entry.linux === true) {
+        return page(404, "Unknown platform",
+          `<p><code>${platform}</code> is not available. Try <a href="/android">android</a>, <a href="/windows">windows</a>, <a href="/macos">macos</a>, <a href="/linux">linux</a> or <a href="/linux-arm64">linux-arm64</a>.</p>`);
+      }
       return page(404, "Unknown platform",
         `<p><code>${platform}</code> is not available. Try <a href="/android">android</a>, <a href="/windows">windows</a> or <a href="/macos">macos</a>.</p>`);
     }
@@ -318,7 +368,18 @@ export default {
     // [2026-09-12 referral-ref] count the download against its referral code, if any.
     const ref = referralCode(url);
     if (ref && request.method === "GET" && !request.headers.get("range")) {
-      track(env, request, { brand: entry.app, code: ref, event: "download", platform, host: url.hostname, lang: primaryLang(request) });
+      // [2026-12-13 linux] was: ... event: "download", platform, host: ...  (/linux-amd64 counts as linux)
+      track(env, request, { brand: entry.app, code: ref, event: "download", platform: linuxManifest || platform, host: url.hostname, lang: primaryLang(request) });
+    }
+
+    // [2026-12-13 linux] Linux is served from R2 or not at all (see LINUX_MANIFEST);
+    // ?backup=1, ?src=github, ?direct=1 and ?mirror=N belong to the legacy path below.
+    if (linuxManifest) {
+      const manifest = await r2Manifest(env, entry, linuxManifest, request, ctx);
+      const served = manifest ? await r2Serve(env, manifest, linuxManifest, request) : null;
+      if (served) return withRefHeader(served, ref);
+      return page(404, "Not available yet",
+        `<p>There is no ${entry.app} package for <code>${linuxManifest}</code> at the moment.</p>`);
     }
 
     // ?backup=1 uses the old bit.ly link, kept as a censorship fallback.

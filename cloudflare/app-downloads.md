@@ -6,6 +6,7 @@ brand, from that brand's own domain.
     dl.buddhajump.xyz/android   ->  current APK, streamed from R2 (falls back to a GitHub mirror)
     dl.88888vpn.com/windows     ->  current Windows zip
     dl.buddhajump.xyz/macos     ->  current notarized .dmg (brands whose CI builds one)
+    dl.buddhajump.xyz/linux     ->  [2026-12-13] current Linux .deb, amd64 (also /linux-amd64); /linux-arm64 is the arm64 one
     dl.<brand>/                 ->  a plain index of what is available and where it comes from
 
 ## Why not a link shortener
@@ -86,3 +87,35 @@ manifests; nothing is baked per release. Run the deploy script only when
 The websites themselves need no change — they read the download links from
 hydra (`GET /v1/public/pkg` with the room hash), which points at these
 `dl.<brand>` URLs, so the indirection holds across releases.
+
+## Linux (2026-12-13)
+
+BuddhaJump has a Linux build from 1.8.25+210: a `.deb` for amd64 and one for
+arm64 (Ubuntu 22.04 and later, Debian 12 and later). Only brands whose `TABLE`
+entry has `linux: true` answer on the Linux paths; for the others `/linux` is
+"Unknown platform" as before.
+
+    dl.buddhajump.xyz/linux         buddhajump/latest/linux.json        -> buddhajump-linux/<tag>/buddhajump-linux-amd64-<tag>.deb
+    dl.buddhajump.xyz/linux-arm64   buddhajump/latest/linux-arm64.json  -> buddhajump-linux/<tag>/buddhajump-linux-arm64-<tag>.deb
+
+Two things differ from the other platforms:
+
+- **The bytes live under `<app>-linux/`, not `<app>/`.** The "Publish to R2" step
+  of the android / windows / apple jobs prunes `<app>/` down to the tags its own
+  three manifests name, so a Linux package stored there would be deleted by the
+  next release of another platform. The Linux job (`build-linux.yml` in the CI
+  repo) prunes its own prefix. The two manifests are in `<app>/latest/` like the
+  rest; the prune never touches `latest/`.
+- **R2 only, no GitHub fallback.** Linux is released on its own
+  (`build-linux-only.yml`), so the CI repo's latest release is not where the
+  other platforms' assets are, and the CI repos are private anyway. Without a
+  manifest, or when the object it names is gone, the answer is a 404 page
+  ("Not available yet"). `?src=github`, `?direct=1`, `?mirror=N` and `?backup=1`
+  do nothing on the Linux paths; `?ref=CODE` counts as on the others (platform
+  `linux` or `linux-arm64`).
+
+`linux` and `linux-arm64` are deliberately not in `ASSET`: that table is the
+list of platforms with the legacy redirect. The deploy script's smoke test still
+covers android / windows / macos only; check Linux with
+
+    curl -sI https://dl.buddhajump.xyz/linux | grep -i -E '^(HTTP|content-|x-fjolsky)'
