@@ -106,9 +106,10 @@ Two things differ from the other platforms:
   next release of another platform. The Linux job (`build-linux.yml` in the CI
   repo) prunes its own prefix. The two manifests are in `<app>/latest/` like the
   rest; the prune never touches `latest/`.
-- **R2 only, no GitHub fallback.** Linux is released on its own
-  (`build-linux-only.yml`), so the CI repo's latest release is not where the
-  other platforms' assets are, and the CI repos are private anyway. Without a
+- **R2 only, no GitHub fallback.** Linux can be released on its own
+  (`build-linux-only.yml`; since 2026-12-14 the full `build.yml` release builds
+  and publishes it too), so the CI repo's latest release need not be the one
+  that holds the Linux packages, and the CI repos are private anyway. Without a
   manifest, or when the object it names is gone, the answer is a 404 page
   ("Not available yet"). `?src=github`, `?direct=1`, `?mirror=N` and `?backup=1`
   do nothing on the Linux paths; `?ref=CODE` counts as on the others (platform
